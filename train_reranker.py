@@ -135,7 +135,6 @@ def main(config):
             dataloader_num_workers=int(config.training.dataloader_num_workers),
             dataloader_pin_memory=bool(config.training.dataloader_pin_memory),
             seed=int(config.seed),
-            train_sampling_strategy="group_by_length",
         )
 
     trainer = Trainer(
