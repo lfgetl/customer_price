@@ -78,13 +78,17 @@ def main(config):
     )
 
     lora_config = LoraConfig(
-        task_type=TaskType.SEQ_CLS,
-        r=config.lora.r,
-        lora_alpha=config.lora.alpha,
-        lora_dropout=config.lora.dropout,
-        target_modules=config.lora.target_modules,
-        modules_to_save=config.lora.modules_to_save,
-    )
+    task_type=TaskType.SEQ_CLS,
+    r=int(config.lora.r),
+    lora_alpha=int(config.lora.alpha),
+    lora_dropout=float(config.lora.dropout),
+    target_modules=list(config.lora.target_modules),
+    modules_to_save=(
+        list(config.lora.modules_to_save)
+        if config.lora.modules_to_save is not None
+        else None
+    ),
+)
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
 
