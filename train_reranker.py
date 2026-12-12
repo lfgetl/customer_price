@@ -1,9 +1,9 @@
 import hydra
+import inspect
 import os
 import random
 import numpy as np
 import torch
-import argparse
 
 from transformers import (
     AutoTokenizer,
@@ -30,12 +30,14 @@ VAL_CANDIDATES = "out/full/val_candidates.jsonl"
 
 @hydra.main(version_base=None, config_path="source/configs", config_name="reranker")
 def main(config):
+
     out_dir = config.out_dir
-    seed = config.seed
+    seed = int(config.seed)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
     if not torch.cuda.is_available():
         raise RuntimeError("Для QLoRA нужен CUDA GPU")
     base_model = config.model
@@ -44,6 +46,7 @@ def main(config):
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
     tokenizer.truncation_side = "left"
+
     train_ds, train_records, train_targets, _ = load_split(
         TRAIN_CANDIDATES,
         os.path.join(DATA_DIR, "train.csv"),
@@ -56,7 +59,9 @@ def main(config):
         tokenizer,
         with_labels=True,
     )
+
     print(f"Train: {len(train_ds)} | Val: {len(val_ds)}")
+
     model = AutoModelForSequenceClassification.from_pretrained(
         base_model,
         num_labels=config.num_labels,
@@ -66,6 +71,7 @@ def main(config):
     )
     model.config.use_cache = False
     model.config.pad_token_id = tokenizer.pad_token_id
+
     model = prepare_model_for_kbit_training(
         model,
         use_gradient_checkpointing=True,
@@ -81,6 +87,21 @@ def main(config):
     )
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
+
+    # Имя аргумента оценки зависит от версии transformers.
+    eval_arg = (
+        "eval_strategy"
+        if "eval_strategy" in inspect.signature(TrainingArguments).parameters
+        else "evaluation_strategy"
+    )
+
+    def compute_metrics(eval_prediction):
+        logits = eval_prediction.predictions
+        if isinstance(logits, tuple):
+            logits = logits[0]
+        predictions = decode_classes(np.argmax(logits, axis=-1), val_records)
+        macro_f1 = evaluate_predictions(predictions, val_targets, val_verticals)
+        return {"macro_f1": macro_f1}
 
     training_args = TrainingArguments(
             output_dir=str(out_dir),
@@ -98,7 +119,12 @@ def main(config):
             bf16=bool(config.training.bf16),
             gradient_checkpointing=bool(config.training.gradient_checkpointing),
             logging_steps=int(config.training.logging_steps),
-            save_strategy=str(config.training.save_strategy),
+            # Оценка и сохранение на одной и той же границе эпохи.
+            save_strategy="epoch",
+            **{eval_arg: "epoch"},
+            load_best_model_at_end=True,
+            metric_for_best_model="macro_f1",
+            greater_is_better=True,
             save_total_limit=int(config.training.save_total_limit),
             report_to=str(config.training.report_to),
             remove_unused_columns=bool(config.training.remove_unused_columns),
@@ -112,23 +138,21 @@ def main(config):
         model=model,
         args=training_args,
         train_dataset=train_ds,
+        eval_dataset=val_ds,
+        compute_metrics=compute_metrics,
         data_collator=make_collator(tokenizer),
     )
 
     trainer.train()
+    print(f"\nЛучший checkpoint: {trainer.state.best_model_checkpoint}")
+    print(f"Лучшая validation macro-F1: {trainer.state.best_metric}")
+    # После train() Trainer уже восстановил лучший checkpoint.
     trainer.save_model(out_dir)
     tokenizer.save_pretrained(out_dir)
 
-    print("\nValidation:")
-    output = trainer.predict(val_ds)
-    logits = output.predictions
-    if isinstance(logits, tuple):
-        logits = logits[0]
-
-    classes = np.argmax(logits, axis=-1)
-    predictions = decode_classes(classes, val_records)
-
-    evaluate_predictions(predictions, val_targets, val_verticals)
+    # Повторная оценка подтверждает результат загруженного лучшего checkpoint.
+    print("\nValidation лучшего checkpoint:")
+    trainer.evaluate()
 
     positive = [i for i, t in enumerate(val_targets) if t != "NONE"]
     covered = sum(
