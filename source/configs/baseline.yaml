@@ -20,3 +20,8 @@ trainer:
   epochs: 3
   bs: 16
   lr: 3.0e-5
+
+folds:
+  enabled: false
+  n_splits: 5
+  seed: 42

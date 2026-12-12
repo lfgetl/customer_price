@@ -14,8 +14,13 @@ def load_data(data_dir, limit=0):
         train, val, test = train.head(limit), val.head(max(50, limit // 4)), test.head(max(50, limit // 4))
     return train, val, test
 
+
+def read_jsonl(path):
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
 def write_jsonl(rows, path):
-    with open(path, encoding="utf-8") as fh:
+    with open(path, 'w', encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
 

@@ -1,0 +1,19 @@
+# Базовые зависимости
+numpy
+pandas
+scikit-learn
+tqdm
+hydra-core
+
+# Модели и обучение
+torch
+transformers>=5.2,<6
+peft
+accelerate
+safetensors
+
+# 4-битная квантизация Qwen / QLoRA
+bitsandbytes
+
+# Для токенизаторов некоторых моделей
+sentencepiece
