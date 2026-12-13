@@ -1,7 +1,7 @@
 model: "Qwen/Qwen2.5-1.5B-Instruct"
 out_dir: "out_reranker"
 num_labels: 6
-answer_path: "reranker_result/answer.csv"
+answer_path: "out/answer.csv"
 tmp_dir: "out_tmp"
 seed: 42
 
