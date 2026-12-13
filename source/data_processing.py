@@ -232,7 +232,7 @@ class Decoder:
             t2 = postprocess(seg)
             k = seg.find(t2) if t2 else -1
             if t2 and k >= 0:
-                s, e, seg = s + k, e + k + len(t2), t2
+                s, e, seg = s + k, s + k + len(t2), t2
             elif not t2:
                 seg = ""
         return seg, b.msg_idx, s, e
